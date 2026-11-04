@@ -1,0 +1,7 @@
+evaluation_set: configs/problem_sets/evaluation_set_v1.yaml
+n_runs: 100
+n_diagnostic_runs: 10
+workers: 8
+seed: 0
+target_fitness_gap: 1.0e-8
+strict_target_fitness_gap: 1.0e-12
