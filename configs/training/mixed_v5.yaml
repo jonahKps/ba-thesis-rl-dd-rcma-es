@@ -1,0 +1,33 @@
+training_set: configs/problem_sets/training_set_v1.yaml
+validation_set: configs/problem_sets/validation_set_v1.yaml
+dimension: 80
+
+optimizer_iterations: 100000000
+n_envs: 8
+target_fitness_gap: 1.0e-12
+action_interval_scale: 0.5
+alpha_cost: 0.0
+
+ppo:
+  n_steps: 1024
+  batch_size: 64
+  n_epochs: 10
+  learning_rate: 1.0e-4
+  clip_range: 0.1
+  gamma: 1.0
+  gae_lambda: 1.0
+
+validation:
+  count: 20
+  runs_per_problem: 10
+  seed: 10000
+
+features:
+  complexity: true
+  action_ema: true
+  adaptation_progress: true
+  eigen_utilization: true
+  eigen_weakest: true
+  eigen_second_weakest: true
+  population_rank: true
+  disregarded_directions: true
