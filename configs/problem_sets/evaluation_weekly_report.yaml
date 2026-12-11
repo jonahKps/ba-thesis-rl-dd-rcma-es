@@ -1,0 +1,46 @@
+# Compact report suite: matched dimension anchors, rank sweeps, conditioning
+# sweep, and one held-out parameter combination. No full factorial grid.
+dimension: 80
+
+problems:
+  - function: sphere
+    dimension: [80, 160]
+
+  - function: cigar
+    dimension: [80, 160]
+
+  - function: rotated_cigar
+    k_f: [1, 2, 4, 8]
+    condition_number: 1.0e+6
+  - function: rotated_cigar
+    dimension: 160
+    k_f: 4
+    condition_number: 1.0e+6
+
+  - function: rotated_discus
+    k_f: [1, 2, 4, 8]
+    condition_number: 1.0e+6
+  - function: rotated_discus
+    dimension: 160
+    k_f: 4
+    condition_number: 1.0e+6
+
+  - function: rotated_cigar_discus
+    k_f: [1, 2, 4, 8]
+    condition_number: 1.0e+6
+  - function: rotated_cigar_discus
+    k_f: 4
+    condition_number: [1.0e+4, 1.0e+8]
+  - function: rotated_cigar_discus
+    k_f: 3
+    condition_number: 1.0e+7
+  - function: rotated_cigar_discus
+    dimension: 160
+    k_f: 4
+    condition_number: 1.0e+6
+
+  # These functions use their built-in problem parameters.
+  - function: ellipsoid_cigar
+    dimension: [80, 160]
+  - function: ellipsoid_cigar_discus
+    dimension: [80, 160]

@@ -1,6 +1,7 @@
 import argparse
 import csv
 import json
+import math
 from pathlib import Path
 
 
@@ -8,14 +9,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def format_ert(value: str) -> str:
-    return f"{float(value):.2f}" if value else "n/a"
+    return f"{float(value):.2f}" if value else "inf"
 
 
 def improvement(original: str, ppo: str) -> str:
-    if not original or not ppo or float(original) <= 0:
+    # An empty ERT means zero successful runs in evaluate.py.
+    orig = float(original) if original else math.inf
+    agent = float(ppo) if ppo else math.inf
+    if not math.isfinite(orig) or orig <= 0 or not math.isfinite(agent):
         return "n/a"
-
-    return f"{100 * (1 - float(ppo) / float(original)):+.2f}%"
+    return f"{100 * (1 - agent / orig):+.2f}%"
 
 
 def format_success(row: dict, key: str) -> str:
@@ -25,6 +28,8 @@ def format_success(row: dict, key: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Summarize evaluations of a trained model.")
     parser.add_argument("--evaluation", type=Path, required=True)
+    parser.add_argument("--target", choices=("primary", "strict", "both"), default="both",
+                        help="Select target(s); for legacy evaluations these are relative/absolute.")
     args = parser.parse_args()
 
     evaluation_dir = args.evaluation
@@ -53,18 +58,32 @@ def main() -> None:
                 (f"rel {config['target_fitness_ratio']:g}", "ert_evals", "success_rate"),
                 (f"abs {config['target_fitness_gap']:g}", "absolute_ert_evals", "absolute_success_rate"),
             ]
-        summaries.append((original["function"], int(original["dimension"]), path.parent.parent.name, original, ppo, targets))
+        # Read resolved parameters rather than guessing from directory names.
+        summaries.append((original["function"], int(original["dimension"]),
+                          config.get("k_f"), config.get("condition_number"),
+                          original, ppo, targets))
 
     if not summaries:
         raise SystemExit(f"No paired evaluation summaries found in {evaluation_dir}")
 
-    headers = ("Function", "Dim", "Evaluation", "Target", "Original ERT", "PPO ERT", "Gain", "SR (Orig/PPO)")
+    headers = ("Function", "Dim", "k_f", "Condition", "Target", "Original ERT", "PPO ERT", "Gain", "SR (Orig/PPO)")
     table = [headers]
+    family_order = {name: i for i, name in enumerate((
+        "sphere", "cigar", "rotated_cigar", "rotated_discus", "rotated_cigar_discus",
+        "ellipsoid_cigar", "ellipsoid_cigar_discus",
+    ))}
 
-    for function, dimension, name, original, ppo, targets in sorted(summaries, key=lambda row: row[:3]):
-        for target, ert_key, sr_key in targets:
+    def sort_key(row):
+        function, dimension, k_f, condition = row[:4]
+        return (family_order.get(function, len(family_order)), function, dimension,
+                -1 if k_f is None else int(k_f), -1 if condition is None else float(condition))
+
+    for function, dimension, k_f, condition, original, ppo, targets in sorted(summaries, key=sort_key):
+        selected = targets if args.target == "both" else [targets[0 if args.target == "primary" else 1]]
+        for target, ert_key, sr_key in selected:
             table.append((
-                function, str(dimension), name, target,
+                function, str(dimension), "--" if k_f is None else str(k_f),
+                "--" if condition is None else f"{float(condition):g}", target,
                 format_ert(original[ert_key]), format_ert(ppo[ert_key]),
                 improvement(original[ert_key], ppo[ert_key]),
                 f"{format_success(original, sr_key)}/{format_success(ppo, sr_key)}",
@@ -73,10 +92,27 @@ def main() -> None:
     widths = [max(len(row[i]) for row in table) for i in range(len(headers))]
 
     for i, row in enumerate(table):
-        print("  ".join(value.ljust(width) if j in (0, 2) else value.rjust(width)
+        print("  ".join(value.ljust(width) if j == 0 else value.rjust(width)
                         for j, (value, width) in enumerate(zip(row, widths))))
         if i == 0:
             print("  ".join("-" * width for width in widths))
+
+    print(f"\nCompleted problem configurations: {len(summaries)}")
+    print("-- = parameter not exposed by the problem configuration; inf = zero successful runs.")
+    print("Gain = 100 * (1 - PPO ERT / Original ERT); positive is better.")
+    aggregate_path = evaluation_dir / "aggregate.json"
+    if aggregate_path.is_file():
+        with aggregate_path.open(encoding="utf-8") as file:
+            aggregate = json.load(file)
+        for key in ("primary", "strict"):
+            if args.target not in (key, "both") or key not in aggregate:
+                continue
+            score = aggregate[key]
+            ratio = score.get("geometric_ert_ratio")
+            if ratio is None:
+                print(f"{key}: geometric ERT ratio unavailable ({score.get('status', 'unknown')})")
+            else:
+                print(f"{key}: geometric ERT ratio = {ratio:.6f} (gain {100 * (1 - ratio):+.2f}%)")
 
 
 if __name__ == "__main__":

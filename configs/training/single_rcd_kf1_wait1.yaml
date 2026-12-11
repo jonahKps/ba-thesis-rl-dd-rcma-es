@@ -1,0 +1,34 @@
+function: rotated_cigar_discus
+dimension: 80
+k_f: 1
+condition_number: 1.0e+6
+
+optimizer_iterations: 20000000
+n_envs: 8
+target_fitness_gap: 1.0e-12
+action_interval_scale: 1.0
+alpha_cost: 0.0
+
+ppo:
+  n_steps: 1024
+  batch_size: 64
+  n_epochs: 10
+  learning_rate: 1.0e-4
+  clip_range: 0.1
+  gamma: 1.0
+  gae_lambda: 1.0
+
+validation:
+  count: 10
+  runs_per_problem: 20
+  seed: 10000
+
+features:
+  complexity: true
+  action_ema: true
+  adaptation_progress: true
+  eigen_utilization: true
+  eigen_weakest: true
+  eigen_second_weakest: true
+  population_rank: true
+  disregarded_directions: true
