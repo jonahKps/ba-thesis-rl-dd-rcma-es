@@ -1,3 +1,9 @@
+import os
+
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+
 import argparse
 import csv
 import copy
@@ -231,6 +237,7 @@ def evaluate_ppo(args: argparse.Namespace, model, problem: Problem,
         target_fitness_gap=args.strict_target_fitness_gap,
         f_opt=problem.f_opt,
         action_interval_scale=args.action_interval_scale,
+        min_complexity=args.min_complexity,
         alpha_cost=args.alpha_cost,
         optimizer_kwargs={
             "flg_covariance_cold_start": cold_start,
@@ -506,6 +513,7 @@ def evaluate(args: argparse.Namespace) -> list[dict]:
     feature_names = select_feature_names(saved_features=config["features"])
     provider_classes = list(FEATURE_PROVIDERS)
     args.action_interval_scale = config.get("environment", {}).get("action_interval_scale", 0.0)
+    args.min_complexity = config.get("environment", {}).get("min_complexity", 0)
     if config.get("environment", {}).get("reward_mode") != "additive":
         raise ValueError("Saved reward is incompatible; evaluate with the original training code.")
     args.alpha_cost = config.get("environment", {}).get("alpha_cost", 0.0)
@@ -533,6 +541,7 @@ def evaluate(args: argparse.Namespace) -> list[dict]:
         "cold_start": cold_start,
         "cold_start_mode": COLD_START_MODE,
         "action_interval_scale": args.action_interval_scale,
+        "min_complexity": args.min_complexity,
         "action_logging": "policy_decisions",
         "reward_mode": "additive",
         "alpha_cost": args.alpha_cost,

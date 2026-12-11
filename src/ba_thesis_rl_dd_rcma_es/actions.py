@@ -7,11 +7,14 @@ ACTION_MODE = "additive_unit"
 class ComplexityAction:
     """Apply signed unit changes to the dd-RCMA-ES model complexities."""
 
-    def __init__(self, k_max: int):
+    def __init__(self, k_max: int, min_complexity: int = 0):
         if k_max <= 0:
             raise ValueError("k_max must be positive.")
 
+        if min_complexity not in (0, 1) or 2 * min_complexity > k_max:
+            raise ValueError("min_complexity must be 0 or 1 and fit on both sides.")
         self.k_max = int(k_max)
+        self.min_complexity = int(min_complexity)
 
     @staticmethod
     def decode_action(action) -> np.ndarray:
@@ -28,7 +31,8 @@ class ComplexityAction:
         return action.astype(np.int64) - 1
 
     def apply(self, action, k_plus: int, k_minus: int) -> tuple[int, int]:
-        if k_plus < 0 or k_minus < 0 or k_plus + k_minus > self.k_max:
+        if (k_plus < self.min_complexity or k_minus < self.min_complexity
+                or k_plus + k_minus > self.k_max):
             raise ValueError("Invalid current model complexity.")
 
         action = np.asarray(action)
@@ -37,7 +41,9 @@ class ComplexityAction:
 
         # Apply decreases first, allowing a simultaneous transfer of capacity.
         current = np.array([k_plus, k_minus], dtype=np.int64)
-        updated = np.maximum(current + np.minimum(action, 0).astype(np.int64), 0)
+        updated = np.maximum(
+            current + np.minimum(action, 0).astype(np.int64), self.min_complexity
+        )
         requested = np.maximum(action, 0).astype(np.int64)
         available = self.k_max - int(updated.sum())
 

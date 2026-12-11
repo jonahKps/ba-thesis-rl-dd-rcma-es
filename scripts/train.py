@@ -1,6 +1,12 @@
+import os
+
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+
+
 import argparse
 import json
-import os
 import signal
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +21,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
 
 from ba_thesis_rl_dd_rcma_es.actions import ACTION_MODE
+from ba_thesis_rl_dd_rcma_es.reward_references import reference_scales
 from ba_thesis_rl_dd_rcma_es.config import parse_config_args, load_yaml_mapping
 from ba_thesis_rl_dd_rcma_es.problem_sets import resolve_training_set, resolve_validation_set, sample_training_problem
 from ba_thesis_rl_dd_rcma_es.features.eigenvalues import EIGENVALUE_FEATURE_MODE
@@ -57,10 +64,14 @@ def parse_args() -> argparse.Namespace:
                                 help="Absolute fitness gap (default: 1e-12).")
     fitness_target.add_argument("--target-fitness-ratio", type=float, default=None,
                                 help="Legacy relative fitness target (explicit opt-in).")
+    parser.add_argument("--reward-reference", type=Path, default=None,
+                        help="JSON original-ERT reference; omit for unscaled reward.")
     parser.add_argument("--alpha-cost", type=float, default=0.0) # 0.1
     parser.add_argument("--action-interval-scale", type=float, default=0.02, 
                         help="Scale of the covariance adaptation waiting time; 0 disables intervals.")
     parser.add_argument("--disable-cold-start", action="store_true")
+    parser.add_argument("--min-complexity", type=int, choices=(0, 1), default=None,
+                        help="Minimum k+ and k- after cold start (default: 0).")
 
     # training args
     budget = parser.add_mutually_exclusive_group()
@@ -125,6 +136,10 @@ def parse_args() -> argparse.Namespace:
 def validate_args(args: argparse.Namespace) -> None:
     if args.dimension < 2:
         raise ValueError("Dimension must be at least 2.")
+    if args.min_complexity is None:
+        args.min_complexity = 0
+    if args.min_complexity not in (0, 1) or 2 * args.min_complexity > args.dimension - 1:
+        raise ValueError("Minimum complexity must be 0 or 1 and fit on both sides.")
     args.k_f, args.condition_number = resolve_problem_parameters(args.function, args.dimension, args.k_f, args.condition_number)
     if getattr(args, "training_problems", None) is not None:
         args.training_problems = resolve_training_set(args.training_problems, args.dimension)
@@ -165,6 +180,8 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("gae_lambda must be between 0 and 1.")
     if args.validation_count < 0:
         raise ValueError("validation_count must be non-negative.")
+
+    args.reward_scales = reference_scales(args.reward_reference_data, args)
 
     buffer_size = args.n_steps * args.n_envs
     if buffer_size % args.batch_size != 0:
@@ -218,6 +235,7 @@ def save_config(args: argparse.Namespace, feature_names: list[str], run_dir: Pat
             "target_fitness_ratio": args.target_fitness_ratio,
             "alpha_cost": args.alpha_cost,
             "action_interval_scale": args.action_interval_scale,
+            "min_complexity": args.min_complexity,
             "reward_mode": "additive",
             "action_mode": ACTION_MODE,
             "eigenvalue_feature_mode": EIGENVALUE_FEATURE_MODE,
@@ -250,6 +268,9 @@ def save_config(args: argparse.Namespace, feature_names: list[str], run_dir: Pat
         },
         "features": feature_names,
     }
+
+    if args.reward_reference_data is not None:
+        config["environment"]["reward_reference"] = args.reward_reference_data
 
     if args.training_problems is not None:
         config["experiment"]["training_set"] = args.training_problems
@@ -299,9 +320,14 @@ def load_resume_config(args: argparse.Namespace, run_dir: Path) -> dict:
     args.target_fitness_ratio = environment.get("target_fitness_ratio", 1e-10)
     args.alpha_cost = environment["alpha_cost"]
     args.action_interval_scale = environment.get("action_interval_scale", 0.0)
+    saved_min_complexity = environment.get("min_complexity", 0)
+    if args.min_complexity is not None and args.min_complexity != saved_min_complexity:
+        raise ValueError("Cannot change min_complexity when resuming a training run.")
+    args.min_complexity = saved_min_complexity
     if environment.get("reward_mode") != "additive":
         raise ValueError("Saved reward is incompatible; start a new training run.")
     args.disable_cold_start = not config["optimizer"]["flg_covariance_cold_start"]
+    args.reward_reference_data = environment.get("reward_reference")
 
     args.n_envs = training["n_envs"]
     if args.validation_count is None:
@@ -419,6 +445,8 @@ def make_env(args: argparse.Namespace, feature_names: list[str], provider_classe
             },
             resample_initial_distribution=False,
             problem_factory=problem_factory,
+            reward_scales=args.reward_scales,
+            min_complexity=args.min_complexity,
         )
 
         env.next_episode_index = episode_index
@@ -650,6 +678,8 @@ def main() -> None:
     args = parse_args()
 
     if args.resume is not None:
+        if args.reward_reference is not None:
+            raise ValueError("Resume uses the saved reward reference; omit --reward-reference.")
         if any(getattr(args, f"feature_{group}") is not None for group in FEATURE_GROUPS):
             raise ValueError("Resume uses the saved observation features; omit feature switches.")
         if args.training_set is not None or args.validation_set is not None:
@@ -709,6 +739,16 @@ def main() -> None:
             args.timesteps = 8192
         args.validation_total_timesteps = args.timesteps
         args.validation_total_optimizer_iterations = args.optimizer_iterations
+
+        args.reward_reference_data = None
+        if args.reward_reference is not None:
+            path = args.reward_reference
+            if not path.is_absolute():
+                path = PROJECT_ROOT / path
+            with path.open(encoding="utf-8") as file:
+                args.reward_reference_data = json.load(file)
+            if not isinstance(args.reward_reference_data, dict):
+                raise ValueError("Reward reference must be a JSON object.")
 
         validate_args(args)
         feature_names, provider_classes = get_feature_config(args)

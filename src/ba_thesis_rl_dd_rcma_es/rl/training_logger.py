@@ -107,7 +107,9 @@ class TrainingLogger(BaseCallback):
                 "n_evals": info["n_evals"],
                 "cold_start_evals": info["cold_start_evals"],
                 "distance": info["distance"],
-                "reward_raw": float(rewards[i]),
+                "reward_raw": (float(info["reward_raw"])
+                               if info.get("reward_scale", 1.0) != 1.0
+                               else float(rewards[i])),
                 "reward_corrected": float(rewards[i]),
                 "reward_ppo_used": "",
                 "reward_ppo_source": "",

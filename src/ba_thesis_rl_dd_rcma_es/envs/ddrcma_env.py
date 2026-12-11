@@ -7,6 +7,7 @@ from ..features.context import ObservationContext
 from ..features.observation_getter import ObservationGetter
 from ..optimizer.ddrcma_controlled import DdCma
 from ..rewards import FitnessProgressReward
+from ..reward_references import case_key
 
 
 COLD_START_MODE = "before_first_action"
@@ -32,6 +33,8 @@ class DdRcmaEnv(gym.Env):
         resample_initial_distribution: bool = True,
         problem_factory = None,
         action_interval_scale: float = 0.0,
+        reward_scales: dict | None = None,
+        min_complexity: int = 0,
     ):
         super().__init__()
 
@@ -50,6 +53,11 @@ class DdRcmaEnv(gym.Env):
         self.resample_initial_distribution = resample_initial_distribution
         self.problem_factory = problem_factory
         self.action_interval_scale = float(action_interval_scale)
+        self.reward_scales = dict(reward_scales or {})
+        self.reward_scale = 1.0
+        if min_complexity not in (0, 1):
+            raise ValueError("min_complexity must be 0 or 1.")
+        self.min_complexity = int(min_complexity)
 
         if not np.isfinite(self.action_interval_scale) or self.action_interval_scale < 0:
             raise ValueError("action_interval_scale must be finite and non-negative.")
@@ -98,7 +106,10 @@ class DdRcmaEnv(gym.Env):
         k_plus = model.klong
         k_minus = model.kshort
 
-        q_plus, q_minus = self.actions.candidate_counts(k_plus, k_minus, n=self.n)
+        # During the autonomous diagonal prefix, preserve the original features.
+        # Once C adaptation is active, respect the actual feasible action set.
+        actions = self.actions if es.flg_c_update else self._cold_start_actions
+        q_plus, q_minus = actions.candidate_counts(k_plus, k_minus, n=self.n)
 
         eigenvalues = model.eigenvalues_pre_projection
         gamma_star = model.gamma_star
@@ -149,6 +160,13 @@ class DdRcmaEnv(gym.Env):
                 if callable(sampler):
                     xmean0, sigma0 = sampler()
 
+        self.reward_scale = 1.0
+        if self.reward_scales:
+            key = case_key(self.func.name, self.n, self.func.k_f, self.func.condition_number)
+            self.reward_scale = self.reward_scales[key]
+            if not np.isfinite(self.reward_scale) or self.reward_scale <= 0:
+                raise ValueError("Reward scale must be finite and positive.")
+
         xmean0 = np.asarray(xmean0, dtype=float)
         sigma0 = np.asarray(sigma0, dtype=float)
 
@@ -185,7 +203,10 @@ class DdRcmaEnv(gym.Env):
         if not self.es.flg_c_update:
             model.set_complexity(0, 0)
 
-        self.actions = ComplexityAction(k_max=model.kmax)
+        self.actions = ComplexityAction(k_max=model.kmax, min_complexity=self.min_complexity)
+        self._cold_start_actions = ComplexityAction(k_max=model.kmax)
+        if self.es.flg_c_update and min(model.klong, model.kshort) < self.min_complexity:
+            raise ValueError("Initial active complexity is below min_complexity.")
 
         self.reward_tracker = FitnessProgressReward(
             initial_gap=self.initial_fvalue - self.f_opt,
@@ -246,7 +267,7 @@ class DdRcmaEnv(gym.Env):
             info.update(step_n_evals=0, optimizer_iterations=0, action=None,
                         cold_start_evals=self._cold_start_evals)
             info.update(getattr(self.func, "training_metadata", {}))
-            return observation, float(self._cold_start_reward), terminated, truncated, info
+            return self._scaled_transition(observation, self._cold_start_reward, terminated, truncated, info)
         if self._finished:
             raise RuntimeError("Call reset() before step().")
 
@@ -290,7 +311,14 @@ class DdRcmaEnv(gym.Env):
         info["cold_start_evals"] = cold_start_evals
         info.update(getattr(self.func, "training_metadata", {}))
 
-        return observation, float(reward), terminated, truncated, info
+        return self._scaled_transition(observation, reward, terminated, truncated, info)
+
+    def _scaled_transition(self, observation, reward, terminated, truncated, info):
+        # Scale once at the policy boundary, including the autonomous prefix
+        # and any terminal failure correction. Keep raw rewards for logging.
+        info["reward_raw"] = float(reward)
+        info["reward_scale"] = self.reward_scale
+        return observation, float(reward * self.reward_scale), terminated, truncated, info
 
     def _step_iteration(self, action):
         es = self.es
@@ -358,7 +386,7 @@ class DdRcmaEnv(gym.Env):
                 "distance": self.last_valid_distance,
                 "success": False,
                 "failure_reason": f"{type(exc).__name__}: {exc}",
-                "reward_scale": 1.0,
+                "reward_scale": self.reward_scale,
             }
 
             return previous_observation, float(reward), True, False, info
@@ -386,6 +414,6 @@ class DdRcmaEnv(gym.Env):
 
         if terminated or truncated:
             self._finished = True
-            info["reward_scale"] = 1.0
+            info["reward_scale"] = self.reward_scale
 
         return observation, float(reward), terminated, truncated, info

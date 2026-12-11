@@ -1,0 +1,298 @@
+{
+  "version": 1,
+  "max_evals": 800000,
+  "target_fitness_gap": 1e-12,
+  "cold_start": true,
+  "seed": 20000,
+  "runs_per_problem": 50,
+  "cases": [
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 1,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 858960
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 1,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 1044842
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 1,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 1915554
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 2,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 1232870
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 2,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 1624534
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 2,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 4472736
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 4,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 2004579
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 4,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 2790583
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 4,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 7050180
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 8,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 3275956
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 8,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 4315806
+    },
+    {
+      "function": "rotated_cigar",
+      "dimension": 80,
+      "k_f": 8,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 9163312
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 1,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 1155776
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 1,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 1715768
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 1,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 2250829
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 2,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 1714467
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 2,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 2572619
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 2,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 3464268
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 4,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 3938876
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 4,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 5912577
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 4,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 8007770
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 8,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 9093009
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 8,
+      "condition_number": 1000000.0,
+      "successes": 46,
+      "total_evals": 16076171
+    },
+    {
+      "function": "rotated_discus",
+      "dimension": 80,
+      "k_f": 8,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 14700001
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 1,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 832039
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 1,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 1202850
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 1,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 1644452
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 2,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 1253347
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 2,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 1951242
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 2,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 2701471
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 4,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 2543445
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 4,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 4626378
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 4,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 6254487
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 8,
+      "condition_number": 10000.0,
+      "successes": 50,
+      "total_evals": 7483783
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 8,
+      "condition_number": 1000000.0,
+      "successes": 50,
+      "total_evals": 10845932
+    },
+    {
+      "function": "rotated_cigar_discus",
+      "dimension": 80,
+      "k_f": 8,
+      "condition_number": 100000000.0,
+      "successes": 50,
+      "total_evals": 13212444
+    }
+  ]
+}

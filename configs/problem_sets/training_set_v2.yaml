@@ -1,0 +1,17 @@
+dimension: 80
+
+problems:
+  - function: rotated_cigar
+    weight: 1
+    condition_number: [1.0e+4, 1.0e+6, 1.0e+8]
+    k_f: [1, 2, 4, 8]
+
+  - function: rotated_discus
+    weight: 1
+    condition_number: [1.0e+4, 1.0e+6, 1.0e+8]
+    k_f: [1, 2, 4, 8]
+
+  - function: rotated_cigar_discus
+    weight: 1
+    condition_number: [1.0e+4, 1.0e+6, 1.0e+8]
+    k_f: [1, 2, 4, 8]

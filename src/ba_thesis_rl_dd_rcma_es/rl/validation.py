@@ -41,6 +41,7 @@ def evaluate_ppo(args, model, problem, xmean0, sigma0,
         f_opt=problem.f_opt,
         alpha_cost=args.alpha_cost,
         action_interval_scale=getattr(args, "action_interval_scale", 0.0),
+        min_complexity=getattr(args, "min_complexity", 0),
         optimizer_kwargs={
             "flg_covariance_cold_start": not args.disable_cold_start,
         },
