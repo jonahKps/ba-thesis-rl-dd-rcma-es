@@ -1,0 +1,15 @@
+dimension: 80
+problems:
+  - function: rotated_cigar
+    k_f: [1, 2, 4, 8]
+    condition_number: 1.0e+6
+  - function: rotated_cigar
+    k_f: 4
+    condition_number: [1.0e+4, 1.0e+8]
+  - function: rotated_cigar
+    k_f: 6
+    condition_number: 1.0e+7
+  - function: rotated_cigar
+    dimension: 160
+    k_f: 4
+    condition_number: 1.0e+6

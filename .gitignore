@@ -1,0 +1,68 @@
+# python virtual environments
+.venv/
+venv/
+env/
+
+# python cache and compiled files
+__pycache__/
+*.py[cod]
+*.so
+
+# build and packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# jupyter
+.ipynb_checkpoints/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# environment variables and local settings
+.env
+.env.*
+!.env.example
+
+# training outputs
+models/
+runs/
+evaluations/
+results/
+tensorboard/
+
+# model checkpoints
+*.pt
+*.pth
+*.ckpt
+*.zip
+
+# generated data
+data/generated/
+data/cache/
+*.npy
+*.npz
+
+# temporary files
+tmp/
+temp/
+*.log
+*.bak
+
+# external repositories and reference code
+external/
