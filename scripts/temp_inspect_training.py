@@ -113,11 +113,18 @@ def episode_summary(group):
     values = [ert, stat(group, "n_evals", median), stat(group, "distance", median),
               stat(group, "mean_k_plus"), stat(group, "mean_k_minus"),
               stat(group, "episode_return"), stat(group, "ppo_used_return")]
+    if group and "complexity_bonus" in group[0]:
+        values.extend(stat(group, col) for col in ("base_return", "mean_complexity_score", "complexity_bonus"))
     return f"{len(group)} | {successes}/{len(group)} | {failures} | " + " | ".join(map(fmt, values))
 
 
 EPISODE_HEADER = ("episodes | successes | num. failures | ERT | median evals | median distance | "
                   "avg k+ | avg k- | episode return | PPO return")
+
+
+def episode_header(group):
+    extra = " | base return | complexity score | complexity bonus" if group and "complexity_bonus" in group[0] else ""
+    return EPISODE_HEADER + extra
 
 
 def print_problem_episodes(completed, defaults, label):
@@ -130,10 +137,10 @@ def print_problem_episodes(completed, defaults, label):
     if not cases:
         print("No completed episodes in this interval.")
         return
-    print("Function | " + EPISODE_HEADER)
+    print("Function | " + episode_header(completed))
     for name, group in sorted(families.items()):
         print(f"{name} | {episode_summary(group)}")
-    print("\nFunction | condition | k_f | " + EPISODE_HEADER)
+    print("\nFunction | condition | k_f | " + episode_header(completed))
     for key in sorted(cases, key=case_sort):
         print(f"{configuration_label(key)} | {episode_summary(cases[key])}")
 
@@ -150,7 +157,7 @@ def inspect_episodes(run, bin_size, group_size, recent_steps, ends, latest, defa
         return
     print("ERT = sum of recorded evaluation counts / successes (includes failed episodes).")
     print("Pooled ERT across different problems is descriptive, not a case-normalized score.")
-    print("Overall | " + EPISODE_HEADER)
+    print("Overall | " + episode_header(completed))
     print("All | " + episode_summary(completed))
     groups = defaultdict(list)
     recent = []
@@ -166,7 +173,7 @@ def inspect_episodes(run, bin_size, group_size, recent_steps, ends, latest, defa
             recent.append(row)
     if groups:
         print("\nGrouped by episode completion RL step (not episode start).")
-        print("RL steps | " + EPISODE_HEADER)
+        print("RL steps | " + episode_header(completed))
         for bucket, group in sorted(groups.items()):
             lo, hi = bucket * bin_size + 1, min((bucket + 1) * bin_size, latest)
             print(f"{lo}-{hi} | {episode_summary(group)}")
@@ -174,7 +181,7 @@ def inspect_episodes(run, bin_size, group_size, recent_steps, ends, latest, defa
             print(f"Note: {unmatched} episodes could not be matched to the step log; excluded from time bins only.")
     else:
         print("\nNo matched step log; falling back to completion-order episode groups.")
-        print("Episode indices | " + EPISODE_HEADER)
+        print("Episode indices | " + episode_header(completed))
         for start in range(0, len(completed), group_size):
             group = completed[start:start + group_size]
             print(f"{start+1}-{start+len(group)} | {episode_summary(group)}")

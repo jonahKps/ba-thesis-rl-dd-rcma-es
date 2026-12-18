@@ -70,6 +70,24 @@ def resolve_problem_parameters(id_func, dim, k_f=None, condition_number=None):
     return int(k_f), float(condition_number)
 
 
+def structural_complexity_target(function, k_f, condition_number, k_max):
+    """Training-only rank target for the synthetic rotated quadratic families."""
+    if function not in ("rotated_cigar", "rotated_discus", "rotated_cigar_discus"):
+        raise ValueError(f"No structural complexity target defined for {function!r}.")
+    if k_f is None or condition_number is None:
+        raise ValueError("Complexity supervision requires resolved problem parameters.")
+    # No nontrivial directions for a spherical instance. Respect the lower bound.
+    rank = max(1, int(k_f)) if condition_number > 1 else 1
+    target = {
+        "rotated_cigar": (rank, 1),
+        "rotated_discus": (1, rank),
+        "rotated_cigar_discus": (rank, rank),
+    }[function]
+    if sum(target) > k_max:
+        raise ValueError(f"Structural target {target} exceeds k_max={k_max}.")
+    return target
+
+
 def random_axes(dim, n_axes, rng=None):
     if rng is None:
         rng = np.random

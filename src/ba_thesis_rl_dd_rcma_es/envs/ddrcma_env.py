@@ -6,10 +6,11 @@ from ..actions import ComplexityAction
 from ..features.context import ObservationContext
 from ..features.observation_getter import ObservationGetter
 from ..optimizer.ddrcma_controlled import DdCma
-from ..rewards import FitnessProgressReward
+from ..problems import structural_complexity_target
+from ..rewards import FitnessProgressReward, TerminalComplexityReward
 
 
-COLD_START_MODE = "before_first_action"
+COLD_START_MODE = "before_first_action_min1"
 
 
 class DdRcmaEnv(gym.Env):
@@ -31,6 +32,7 @@ class DdRcmaEnv(gym.Env):
         resample_initial_distribution: bool = True,
         problem_factory = None,
         action_interval_scale: float = 0.0,
+        alpha_k: float = 0.0,
     ):
         super().__init__()
 
@@ -50,6 +52,9 @@ class DdRcmaEnv(gym.Env):
         self.resample_initial_distribution = resample_initial_distribution
         self.problem_factory = problem_factory
         self.action_interval_scale = float(action_interval_scale)
+        self.alpha_k = float(alpha_k)
+        if not np.isfinite(self.alpha_k) or self.alpha_k < 0:
+            raise ValueError("alpha_k must be finite and non-negative.")
         if not np.isfinite(self.action_interval_scale) or self.action_interval_scale < 0:
             raise ValueError("action_interval_scale must be finite and non-negative.")
 
@@ -85,6 +90,7 @@ class DdRcmaEnv(gym.Env):
         self.es = None
         self.actions = None
         self.reward_tracker = None
+        self.complexity_reward = None
         self._finished = False
         self._episode_count = 0
 
@@ -95,14 +101,9 @@ class DdRcmaEnv(gym.Env):
         k_plus = model.klong
         k_minus = model.kshort
 
-        # During the autonomous diagonal prefix, preserve the original features.
-        # Once C adaptation is active, respect the actual feasible action set.
-        if es.flg_c_update:
-            q_plus, q_minus = self.actions.candidate_counts(k_plus, k_minus, n=self.n)
-        else:
-            # The cold prefix retains (0, 0); these candidates are placeholders.
-            # F14/F15 remain zero until a real covariance projection is available.
-            q_plus = q_minus = 1
+        # The same complexity bounds apply during and after cold start.
+        # F14/F15 are still zero until a real covariance projection is available.
+        q_plus, q_minus = self.actions.candidate_counts(k_plus, k_minus, n=self.n)
 
         eigenvalues = model.eigenvalues_pre_projection
         gamma_star = model.gamma_star
@@ -186,14 +187,26 @@ class DdRcmaEnv(gym.Env):
         if self.max_evals < self.es.lam:
             raise ValueError("max_evals must allow at least one generation.")
 
-        # No covariance directions are retained during diagonal-only adaptation.
+        # Match the original: reserve one neutral direction on each side
+        # from the start. The optimizer still stalls C decomposition during
+        # cold start, but uses the learning rates for k_plus = k_minus = 1.
         model = self.es.model
-        if not self.es.flg_c_update:
-            model.set_complexity(0, 0)
-
         self.actions = ComplexityAction(k_max=model.kmax)
-        if self.es.flg_c_update and min(model.klong, model.kshort) < 1:
-            raise ValueError("Initial active complexity must be at least one per side.")
+        if not self.es.flg_c_update and (model.klong, model.kshort) != (1, 1):
+            model.set_complexity(1, 1)
+        if min(model.klong, model.kshort) < 1:
+            raise ValueError("Initial complexity must be at least one per side.")
+
+        # Reset the target and the averaging state for each sampled problem.
+        self.complexity_reward = None
+        if self.alpha_k > 0:
+            target = structural_complexity_target(
+                getattr(self.func, "name", None),
+                getattr(self.func, "k_f", None),
+                getattr(self.func, "condition_number", None),
+                model.kmax,
+            )
+            self.complexity_reward = TerminalComplexityReward(target, self.alpha_k)
 
         self.reward_tracker = FitnessProgressReward(
             initial_gap=self.initial_fvalue - self.f_opt,
@@ -252,6 +265,7 @@ class DdRcmaEnv(gym.Env):
             info.update(step_n_evals=0, optimizer_iterations=0, action=None,
                         cold_start_evals=self._cold_start_evals)
             info.update(getattr(self.func, "training_metadata", {}))
+            self._record_complexity_reward(info, terminated, truncated)
             return observation, float(self._cold_start_reward), terminated, truncated, info
         if self._finished:
             raise RuntimeError("Call reset() before step().")
@@ -296,13 +310,27 @@ class DdRcmaEnv(gym.Env):
         info["cold_start_evals"] = cold_start_evals
         info.update(getattr(self.func, "training_metadata", {}))
 
+        reward += self._record_complexity_reward(info, terminated, truncated)
         return observation, float(reward), terminated, truncated, info
+
+    def _record_complexity_reward(self, info, terminated, truncated) -> float:
+        tracker = self.complexity_reward
+        if tracker is None:
+            return 0.0
+
+        # Actual evaluations after the autonomous cold-start prefix only.
+        # All generations in a decision interval use the same retained ranks.
+        tracker.record_interval(info["k_plus"], info["k_minus"], info["step_n_evals"])
+        bonus = tracker.bonus(episode_end=terminated or truncated,
+                              numerical_failure=bool(info["failure_reason"]))
+        info.update(target_k_plus=tracker.target[0], target_k_minus=tracker.target[1],
+                    mean_complexity_score=tracker.mean_score, complexity_bonus=bonus)
+        return bonus
 
     def _step_iteration(self, action):
         es = self.es
         model = es.model
         k_plus, k_minus = model.klong, model.kshort
-        covariance_was_active = es.flg_c_update
         previous_f_values = es.arf.copy() if es.t > 0 else None
 
         # optimization step
@@ -311,9 +339,6 @@ class DdRcmaEnv(gym.Env):
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 es.onestep()
-                if not covariance_was_active and es.flg_c_update:
-                    # Match the original activation with two neutral directions.
-                    model.set_complexity(1, 1)
 
                 for name, values in (
                     ("xmean", es.xmean),

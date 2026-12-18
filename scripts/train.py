@@ -7,6 +7,7 @@ os.environ["MKL_NUM_THREADS"] = "1"
 
 import argparse
 import json
+import math
 import signal
 from datetime import datetime
 from pathlib import Path
@@ -27,7 +28,9 @@ from ba_thesis_rl_dd_rcma_es.config import (
 from ba_thesis_rl_dd_rcma_es.problem_sets import resolve_training_set, resolve_validation_set, sample_training_problem
 from ba_thesis_rl_dd_rcma_es.features.eigenvalues import EIGENVALUE_FEATURE_MODE
 from ba_thesis_rl_dd_rcma_es.features.disregarded import DISREGARDED_FEATURE_MODE
-from ba_thesis_rl_dd_rcma_es.problems import Problem, PROBLEM_IDS, resolve_problem_parameters
+from ba_thesis_rl_dd_rcma_es.problems import (
+    Problem, PROBLEM_IDS, resolve_problem_parameters, structural_complexity_target,
+)
 from ba_thesis_rl_dd_rcma_es.envs.ddrcma_env import COLD_START_MODE, DdRcmaEnv
 from ba_thesis_rl_dd_rcma_es.features import FEATURE_PROVIDERS, FEATURE_GROUPS, select_feature_names
 from ba_thesis_rl_dd_rcma_es.rl.ppo import OptimizerPPO
@@ -68,6 +71,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--action-interval-scale", type=float, default=0.02, 
                         help="Scale of the covariance adaptation waiting time; 0 disables intervals.")
     parser.add_argument("--disable-cold-start", action="store_true")
+    parser.add_argument("--alpha-k", type=float, default=None,
+                        help="Weight of the training-only terminal complexity bonus (default: 0).")
 
     # training args
     budget = parser.add_mutually_exclusive_group()
@@ -120,6 +125,8 @@ def parse_args() -> argparse.Namespace:
     )
     if args.config is not None and args.resume is not None:
         parser.error("Resume uses the saved run config; omit --config when resuming.")
+    if args.resume is None and args.alpha_k is None:
+        args.alpha_k = 0.0
     if args.resume is None and args.validation_count is None:
         args.validation_count = 20
     if args.target_fitness_gap is None and args.target_fitness_ratio is None:
@@ -139,6 +146,21 @@ def validate_args(args: argparse.Namespace) -> None:
         args.training_problems = resolve_training_set(args.training_problems, args.dimension)
     if args.validation_problems is not None:
         args.validation_problems = resolve_validation_set(args.validation_problems, args.dimension)
+    if not np.isfinite(args.alpha_k) or args.alpha_k < 0:
+        raise ValueError("alpha_k must be finite and non-negative.")
+    if args.alpha_k > 0:
+        # Check every training configuration before launching worker processes.
+        # Matches the current default dd-RCMA-ES population/rank bound.
+        k_max = min(4 + int(3 * math.log(args.dimension)), args.dimension - 1)
+        if args.training_problems is None:
+            structural_complexity_target(args.function, args.k_f, args.condition_number, k_max)
+        else:
+            for group in args.training_problems["problems"]:
+                for k in group["k_f"]:
+                    for condition in group["condition_number"]:
+                        k_f, condition_number = resolve_problem_parameters(
+                            group["function"], args.dimension, k, condition)
+                        structural_complexity_target(group["function"], k_f, condition_number, k_max)
     if args.validation_runs_per_problem < 1:
         raise ValueError("validation_runs_per_problem must be positive.")
     if not 0 <= args.validation_seed or args.validation_seed + args.validation_runs_per_problem > 2**32:
@@ -223,6 +245,7 @@ def save_config(args: argparse.Namespace, feature_names: list[str], run_dir: Pat
             "target_fitness_gap": args.target_fitness_gap,
             "target_fitness_ratio": args.target_fitness_ratio,
             "action_interval_scale": args.action_interval_scale,
+            "alpha_k": args.alpha_k,
             "action_mode": ACTION_MODE,
             "eigenvalue_feature_mode": EIGENVALUE_FEATURE_MODE,
             "disregarded_feature_mode": DISREGARDED_FEATURE_MODE,
@@ -302,6 +325,10 @@ def load_resume_config(args: argparse.Namespace, run_dir: Path) -> dict:
     args.target_fitness_gap = environment["target_fitness_gap"]
     args.target_fitness_ratio = environment.get("target_fitness_ratio", 1e-10)
     args.action_interval_scale = environment["action_interval_scale"]
+    saved_alpha_k = environment.get("alpha_k", 0.0)
+    if args.alpha_k is not None and args.alpha_k != saved_alpha_k:
+        raise ValueError("Cannot change alpha_k when resuming a training run.")
+    args.alpha_k = saved_alpha_k
     args.disable_cold_start = not config["optimizer"]["flg_covariance_cold_start"]
 
     args.n_envs = training["n_envs"]
@@ -401,6 +428,7 @@ def make_env(args: argparse.Namespace, feature_names: list[str], provider_classe
             target_fitness_ratio=args.target_fitness_ratio,
             f_opt=initial_problem.f_opt,
             action_interval_scale=args.action_interval_scale,
+            alpha_k=args.alpha_k,
             optimizer_kwargs={
                 "flg_covariance_cold_start": not args.disable_cold_start,
             },
@@ -525,6 +553,7 @@ def train(args: argparse.Namespace, run_dir: Path, feature_names: list[str],
     training_logger = TrainingLogger(
         run_dir=run_dir, feature_names=feature_names, resume_state=checkpoint["logger"] if checkpoint else None,
         log_problem=args.training_problems is not None,
+        log_complexity_reward=args.alpha_k > 0,
     )
 
     try:

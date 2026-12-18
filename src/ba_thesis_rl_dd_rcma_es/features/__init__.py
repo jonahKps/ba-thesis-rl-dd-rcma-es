@@ -1,4 +1,4 @@
-from .complexity import ComplexityFeatures
+from .complexity import ComplexityBudgetFeatures, ComplexityFeatures
 from .diagonal import DiagonalFeatures
 from .disregarded import DisregardedDirectionFeatures
 from .eigenvalues import EigenvalueFeatures
@@ -10,6 +10,7 @@ FEATURE_PROVIDERS = (
     EigenvalueFeatures,
     ProgressFeatures,
     DisregardedDirectionFeatures,
+    ComplexityBudgetFeatures,
     # DiagonalFeatures,
 )
 
@@ -23,6 +24,7 @@ FEATURE_GROUPS = {
     "eigen_second_weakest": ("eigen_util_plus_second_min", "eigen_util_minus_second_min"),
     "population_rank": ("pop_rank_ema",),
     "disregarded_directions": ("disregarded_plus_first", "disregarded_minus_first"),
+    "complexity_budget": ("complexity_budget",),
 }
 
 def select_feature_names(disabled_groups=(), saved_features=None):

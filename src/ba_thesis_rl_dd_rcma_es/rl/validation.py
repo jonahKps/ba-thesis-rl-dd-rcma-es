@@ -53,8 +53,9 @@ def evaluate_ppo(args, model, problem, xmean0, sigma0,
         n_evals = int(reset_info["n_evals"])
         success = bool(reset_info["success"])
         done = reset_info["terminated"] or reset_info["truncated"]
-        complexity_sum = np.zeros(2, dtype=float)
         complexity_weight = int(reset_info["cold_start_evals"])
+        # Each cold-start evaluation used rank (1, 1).
+        complexity_sum = np.full(2, complexity_weight, dtype=float)
         if success:
             hits = np.flatnonzero(env.es.arf <= env.target_fvalue)
             n_evals = int(env.es.neval - len(env.es.arf) + hits[0] + 1)

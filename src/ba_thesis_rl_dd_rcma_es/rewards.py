@@ -51,3 +51,32 @@ class FitnessProgressReward:
         remaining_cost = (self.max_evals - n_evals) / self.max_evals
         self.progress = 0.0
         return -cost - remaining_cost
+
+
+class TerminalComplexityReward:
+    """Evaluation-weighted proximity to a known structural rank target."""
+
+    def __init__(self, target: tuple[int, int], alpha_k: float):
+        if not np.isfinite(alpha_k) or alpha_k < 0:
+            raise ValueError("alpha_k must be finite and non-negative.")
+        self.target = target
+        self.alpha_k = alpha_k
+        self.weighted_score = 0.0
+        self.n_evals = 0
+
+    def record_interval(self, k_plus: int, k_minus: int, n_evals: int) -> None:
+        if n_evals < 0:
+            raise ValueError("Invalid interval evaluation count.")
+        distance = abs(k_plus - self.target[0]) + abs(k_minus - self.target[1])
+        self.weighted_score += n_evals / (1 + distance)
+        self.n_evals += n_evals
+
+    @property
+    def mean_score(self) -> float:
+        return self.weighted_score / self.n_evals if self.n_evals else 0.0
+
+    def bonus(self, *, episode_end: bool, numerical_failure: bool = False) -> float:
+        # Pay once on the terminal transition, not at each decision.
+        # A numerical failure retains the unmodified failure reward.
+        return (self.alpha_k * self.mean_score
+                if episode_end and not numerical_failure else 0.0)

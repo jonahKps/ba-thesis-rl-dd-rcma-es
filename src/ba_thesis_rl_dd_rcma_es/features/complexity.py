@@ -89,3 +89,16 @@ class ComplexityFeatures(FeatureProvider):
     def k_minus_adaptation_progress(self) -> float:
         p = self._adaptation_progress[1]
         return float(p / (1.0 + p))
+
+
+class ComplexityBudgetFeatures(FeatureProvider):
+    """Fraction of the shared model-complexity budget that remains unused."""
+
+    @feature()
+    def complexity_budget(self) -> float:
+        context = self.context
+        k_max = context.es.model.kmax
+        remaining = k_max - context.k_plus - context.k_minus
+        if k_max < 2 or min(context.k_plus, context.k_minus) < 1 or remaining < 0:
+            raise ValueError("Invalid model complexity budget.")
+        return float(remaining / k_max)

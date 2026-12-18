@@ -9,7 +9,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 class TrainingLogger(BaseCallback):
     """Log optimizer steps and completed episodes to CSV files."""
 
-    def __init__(self, run_dir: Path, feature_names: list[str], resume_state: dict | None = None, *, log_problem: bool = False):
+    def __init__(self, run_dir: Path, feature_names: list[str], resume_state: dict | None = None, *, log_problem: bool = False, log_complexity_reward: bool = False):
         super().__init__()
 
         self.run_dir = Path(run_dir)
@@ -17,13 +17,17 @@ class TrainingLogger(BaseCallback):
         self.feature_columns = [f"obs_{name}" for name in feature_names]
         self.resume_state = resume_state
         self.problem_columns = ["function", "k_f", "condition_number", "problem_seed"] if log_problem else []
+        self.complexity_columns = (
+            ["target_k_plus", "target_k_minus", "mean_complexity_score", "complexity_bonus"]
+            if log_complexity_reward else []
+        )
 
         self.step_columns = [
             "global_step", "rollout_id", "env_id", "episode_id", "episode_step",
             *self.problem_columns, *self.feature_columns,
             "action_plus", "action_minus", "k_plus", "k_minus",
             "n_evals", "cold_start_evals", "distance", "reward",
-            "reward_ppo_used", "status",
+            "reward_ppo_used", "status", *self.complexity_columns,
         ]
 
         self.episode_columns = [
@@ -31,8 +35,11 @@ class TrainingLogger(BaseCallback):
             "steps", "n_evals", "distance",
             "mean_k_plus", "mean_k_minus",
             "episode_return", "ppo_used_return",
-            "failure_reason",
+            "failure_reason", *self.complexity_columns,
         ]
+
+        if log_complexity_reward:
+            self.episode_columns.append("base_return")
 
         self.buffers = []
         self.rollout_rows = []
@@ -112,7 +119,7 @@ class TrainingLogger(BaseCallback):
                 "status": "pending",
             }
 
-            row.update({name: info[name] for name in self.problem_columns})
+            row.update({name: info[name] for name in self.problem_columns + self.complexity_columns})
             row.update({
                 name: float(value)
                 for name, value in zip(self.feature_columns, observation)
@@ -173,13 +180,15 @@ class TrainingLogger(BaseCallback):
             if all(reward != "" for reward in ppo_rewards) else ""
         )
 
-        # Include the diagonal-only prefix (k=0) in FE-weighted averages,
-        # not at the complexity of the first policy interval.
+        # During cold start both ranks are one, independent of the first
+        # policy action. Include those evaluations at rank one on each side.
         durations = np.diff([0, *[row["n_evals"] for row in rows]])
-        weights = durations - np.array([row["cold_start_evals"] for row in rows])
+        cold_start = np.array([row["cold_start_evals"] for row in rows])
+        weights = durations - cold_start
+        prefix_evals = int(np.sum(cold_start))
         total = int(np.sum(durations))
-        mean_k_plus = float(np.dot(weights, [row["k_plus"] for row in rows]) / total) if total else 0.0
-        mean_k_minus = float(np.dot(weights, [row["k_minus"] for row in rows]) / total) if total else 0.0
+        mean_k_plus = float((prefix_evals + np.dot(weights, [row["k_plus"] for row in rows])) / total) if total else 0.0
+        mean_k_minus = float((prefix_evals + np.dot(weights, [row["k_minus"] for row in rows])) / total) if total else 0.0
 
         episode = {
             "env_id": env_id,
@@ -197,6 +206,10 @@ class TrainingLogger(BaseCallback):
         }
 
         episode.update({name: rows[0][name] for name in self.problem_columns})
+        if self.complexity_columns:
+            episode.update({name: rows[-1][name] for name in self.complexity_columns})
+            episode["complexity_bonus"] = float(sum(row["complexity_bonus"] for row in rows))
+            episode["base_return"] = episode["episode_return"] - episode["complexity_bonus"]
         self.episodes_writer.writerow(episode)
 
     def snapshot(self) -> dict:
