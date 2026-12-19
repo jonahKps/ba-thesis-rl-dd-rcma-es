@@ -20,6 +20,7 @@ from evaluate import (evaluate_original, load_model_config, PROJECT_ROOT,
                       ACTION_MODE, EIGENVALUE_FEATURE_MODE,
                       DISREGARDED_FEATURE_MODE, COLD_START_MODE)
 from ba_thesis_rl_dd_rcma_es.envs.ddrcma_env import DdRcmaEnv
+from ba_thesis_rl_dd_rcma_es.optimizer.population import population_size, resolve_population_size_scale
 from ba_thesis_rl_dd_rcma_es.features import FEATURE_PROVIDERS, select_feature_names
 from ba_thesis_rl_dd_rcma_es.problems import Problem, resolve_problem_parameters
 from ba_thesis_rl_dd_rcma_es.rl.ppo import OptimizerPPO
@@ -48,7 +49,7 @@ def controlled(args, problem, xmean, sigma, seed, method, fixed=None):
         max_evals=args.max_evals, target_fitness_gap=args.strict_target_fitness_gap,
         f_opt=problem.f_opt,
         action_interval_scale=args.action_interval_scale,
-        optimizer_kwargs={"flg_covariance_cold_start": args.cold_start},
+        optimizer_kwargs={"flg_covariance_cold_start": args.cold_start, "lam": args.population_size},
         resample_initial_distribution=False,
     )
     targets = [problem.f_opt + args.target_fitness_gap,
@@ -129,7 +130,7 @@ def evaluate_seed(job):
                                  seed, NullWriter())
     original.update(cold_start_evals=None, decisions=None, failure_reason="", actions=[])
     rows = [original]
-    kmax = min(4 + int(3 * math.log(args.dimension)), args.dimension - 1)
+    kmax = min(args.population_size, args.dimension - 1)
     for method, fixed in [("always_hold", None), ("always_increase", None),
                           ("fixed_2_1", (2, 1)), ("fixed_4_1", (4, 1)),
                           ("fixed_6_1", (6, 1)), ("fixed_8_1", (8, 1)),
@@ -165,6 +166,8 @@ def main():
     parser.add_argument("--n-runs", type=int, default=20)
     parser.add_argument("--seed", type=int, default=10000)
     parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--population-size-scale", type=float, default=None,
+                        help="Population scale for all methods (default: saved training scale).")
     args = parser.parse_args()
     if args.n_runs < 1 or args.workers < 1 or args.dimension < 20:
         parser.error("Use positive run/worker counts and dimension >= 20 (fixed rank 4+4).")
@@ -185,6 +188,10 @@ def main():
     if not args.cold_start:
         raise ValueError("This diagnostic expects the original cold start to be enabled.")
     args.max_evals = 10000 * args.dimension
+    args.population_size_scale = resolve_population_size_scale(config, args.population_size_scale)
+    args.population_size = population_size(args.dimension, args.population_size_scale)
+    if args.max_evals < args.population_size:
+        raise ValueError("max_evals must allow at least one generation.")
     args.target_fitness_gap = 1e-8
     args.strict_target_fitness_gap = 1e-12
     args.k_f, args.condition_number = resolve_problem_parameters(

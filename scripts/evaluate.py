@@ -24,6 +24,7 @@ import torch
 from tqdm.auto import tqdm
 
 from ba_thesis_rl_dd_rcma_es.actions import ACTION_MODE
+from ba_thesis_rl_dd_rcma_es.optimizer.population import population_size, resolve_population_size_scale
 from ba_thesis_rl_dd_rcma_es.config import parse_config_args, load_yaml_mapping, require_current_run_config
 from ba_thesis_rl_dd_rcma_es.problem_sets import resolve_evaluation_set
 from ba_thesis_rl_dd_rcma_es.features.eigenvalues import EIGENVALUE_FEATURE_MODE
@@ -69,6 +70,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--strict-target-fitness-gap", type=float, default=1e-12,
                         help="Secondary absolute fitness gap and stopping target.")
     parser.add_argument("--disable-cold-start", action="store_true")
+    parser.add_argument("--population-size-scale", type=float, default=None,
+                        help="Use this population scale for both methods (default: saved training scale).")
 
     return parse_config_args(parser)
 
@@ -87,6 +90,9 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("Invalid seed range.")
     if args.max_evals < 1:
         raise ValueError("max_evals must be positive.")
+    if args.population_size_scale is not None:
+        if args.max_evals < population_size(args.dimension, args.population_size_scale):
+            raise ValueError("max_evals must allow at least one generation.")
     if not np.isfinite(args.target_fitness_gap) or args.target_fitness_gap <= 0:
         raise ValueError("target_fitness_gap must be finite and positive.")
     if not np.isfinite(args.strict_target_fitness_gap) or not 0 < args.strict_target_fitness_gap <= args.target_fitness_gap:
@@ -240,6 +246,7 @@ def evaluate_ppo(args: argparse.Namespace, model, problem: Problem,
         f_opt=problem.f_opt,
         action_interval_scale=args.action_interval_scale,
         optimizer_kwargs={
+            "lam": population_size(args.dimension, args.population_size_scale),
             "flg_covariance_cold_start": cold_start,
         },
     )
@@ -337,6 +344,7 @@ def evaluate_original(args: argparse.Namespace, problem: Problem,
         func=problem,
         xmean0=xmean0.copy(),
         sigma0=sigma0.copy(),
+        lam=population_size(args.dimension, args.population_size_scale),
         flg_covariance_cold_start=cold_start,
     )
     
@@ -496,6 +504,8 @@ def evaluate(args: argparse.Namespace) -> list[dict]:
         raise FileNotFoundError(f"Model not found: {model_path}")
 
     config = load_model_config(model_path)
+    args.population_size_scale = resolve_population_size_scale(config, args.population_size_scale)
+    validate_args(args)
     if "features" not in config:
         raise ValueError("Training config with observation features is required.")
 
@@ -531,6 +541,8 @@ def evaluate(args: argparse.Namespace) -> list[dict]:
         "seed": args.seed,
         "stochastic": args.stochastic,
         "max_evals": args.max_evals,
+        "population_size_scale": args.population_size_scale,
+        "population_size": population_size(args.dimension, args.population_size_scale),
         "target_fitness_gap": args.target_fitness_gap,
         "strict_target_fitness_gap": args.strict_target_fitness_gap,
         "cold_start": cold_start,
@@ -690,6 +702,8 @@ def evaluate_batch(args):
     model_path = args.model if args.model.is_absolute() else PROJECT_ROOT / args.model
     if not model_path.is_file():
         raise FileNotFoundError(f"Model not found: {model_path}")
+    args.population_size_scale = resolve_population_size_scale(
+        load_model_config(model_path), args.population_size_scale)
     batch_name = args.run_name if args.run_name is not None else set_path.stem
     if not batch_name or Path(batch_name).name != batch_name or batch_name in (".", ".."):
         raise ValueError("Invalid batch run name.")
@@ -715,9 +729,11 @@ def evaluate_batch(args):
                 "stochastic": args.stochastic,
                 "keep_diagnostics": args.keep_diagnostics,
                 "disable_cold_start": args.disable_cold_start,
+                "population_size_scale": args.population_size_scale,
                 "target_fitness_gap": args.target_fitness_gap,
                 "strict_target_fitness_gap": args.strict_target_fitness_gap,
-                "cases": [{**case, "evaluation": name, "max_evals": job.max_evals}
+                "cases": [{**case, "evaluation": name, "max_evals": job.max_evals,
+                           "population_size": population_size(job.dimension, job.population_size_scale)}
                           for case, name, job in zip(cases, names, jobs)]}
     with (batch_dir / "config.json").open("w", encoding="utf-8") as file:
         json.dump(snapshot, file, indent=2)

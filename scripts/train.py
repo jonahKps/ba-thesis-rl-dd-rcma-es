@@ -7,7 +7,6 @@ os.environ["MKL_NUM_THREADS"] = "1"
 
 import argparse
 import json
-import math
 import signal
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +21,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
 
 from ba_thesis_rl_dd_rcma_es.actions import ACTION_MODE
+from ba_thesis_rl_dd_rcma_es.optimizer.population import population_size, resolve_population_size_scale
 from ba_thesis_rl_dd_rcma_es.config import (
     parse_config_args, load_yaml_mapping, RUN_CONFIG_VERSION, require_current_run_config,
 )
@@ -71,6 +71,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--action-interval-scale", type=float, default=0.02, 
                         help="Scale of the covariance adaptation waiting time; 0 disables intervals.")
     parser.add_argument("--disable-cold-start", action="store_true")
+    parser.add_argument("--population-size-scale", type=float, default=None,
+                        help="Scale the original optimizer population size (default: 1.0).")
     parser.add_argument("--alpha-k", type=float, default=None,
                         help="Weight of the training-only terminal complexity bonus (default: 0).")
 
@@ -125,6 +127,8 @@ def parse_args() -> argparse.Namespace:
     )
     if args.config is not None and args.resume is not None:
         parser.error("Resume uses the saved run config; omit --config when resuming.")
+    if args.resume is None and args.population_size_scale is None:
+        args.population_size_scale = 1.0
     if args.resume is None and args.alpha_k is None:
         args.alpha_k = 0.0
     if args.resume is None and args.validation_count is None:
@@ -139,6 +143,7 @@ def parse_args() -> argparse.Namespace:
 def validate_args(args: argparse.Namespace) -> None:
     if args.dimension < 3:
         raise ValueError("Dimension must be at least 3 for two retained directions.")
+    args.population_size = population_size(args.dimension, args.population_size_scale)
     if args.gamma != 1.0:
         raise ValueError("Terminal reward requires gamma=1 to preserve the episode objective.")
     args.k_f, args.condition_number = resolve_problem_parameters(args.function, args.dimension, args.k_f, args.condition_number)
@@ -150,8 +155,8 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("alpha_k must be finite and non-negative.")
     if args.alpha_k > 0:
         # Check every training configuration before launching worker processes.
-        # Matches the current default dd-RCMA-ES population/rank bound.
-        k_max = min(4 + int(3 * math.log(args.dimension)), args.dimension - 1)
+        # Use the actual population-dependent dd-RCMA-ES rank bound.
+        k_max = min(args.population_size, args.dimension - 1)
         if args.training_problems is None:
             structural_complexity_target(args.function, args.k_f, args.condition_number, k_max)
         else:
@@ -174,8 +179,8 @@ def validate_args(args: argparse.Namespace) -> None:
             raise ValueError("Require a positive optimizer iteration budget only.")
     elif args.timesteps is None or args.timesteps < 1:
         raise ValueError("Timesteps must be positive.")
-    if args.max_evals < 1:
-        raise ValueError("max_evals must be positive.")
+    if args.max_evals < args.population_size:
+        raise ValueError("max_evals must allow at least one generation.")
     if args.target_fitness_gap is not None and (not np.isfinite(args.target_fitness_gap) or args.target_fitness_gap <= 0):
         raise ValueError("target_fitness_gap must be finite and positive.")
     if not np.isfinite(args.target_fitness_ratio) or not 0 < args.target_fitness_ratio < 1:
@@ -252,6 +257,8 @@ def save_config(args: argparse.Namespace, feature_names: list[str], run_dir: Pat
             "cold_start_mode": COLD_START_MODE,
         },
         "optimizer": {
+            "population_size_scale": args.population_size_scale,
+            "population_size": args.population_size,
             "flg_covariance_cold_start": not args.disable_cold_start,
         },
         "training": {
@@ -329,6 +336,10 @@ def load_resume_config(args: argparse.Namespace, run_dir: Path) -> dict:
     if args.alpha_k is not None and args.alpha_k != saved_alpha_k:
         raise ValueError("Cannot change alpha_k when resuming a training run.")
     args.alpha_k = saved_alpha_k
+    saved_scale = resolve_population_size_scale(config)
+    if args.population_size_scale is not None and args.population_size_scale != saved_scale:
+        raise ValueError("Cannot change population_size_scale when resuming a training run.")
+    args.population_size_scale = saved_scale
     args.disable_cold_start = not config["optimizer"]["flg_covariance_cold_start"]
 
     args.n_envs = training["n_envs"]
@@ -430,6 +441,7 @@ def make_env(args: argparse.Namespace, feature_names: list[str], provider_classe
             action_interval_scale=args.action_interval_scale,
             alpha_k=args.alpha_k,
             optimizer_kwargs={
+                "lam": args.population_size,
                 "flg_covariance_cold_start": not args.disable_cold_start,
             },
             resample_initial_distribution=False,
@@ -587,6 +599,8 @@ def train(args: argparse.Namespace, run_dir: Path, feature_names: list[str],
             print(f"\nRun: {run_dir.name} | {args.function} {args.dimension}D")
         else:
             print(f"\nRun: {run_dir.name} | mixed training set {args.dimension}D")
+        print(f"Population: {args.population_size} (scale {args.population_size_scale:g}) | "
+              f"k_max: {min(args.population_size, args.dimension - 1)}")
         if args.validation_count > 0:
             if args.validation_problems is not None:
                 name = args.validation_set.stem if args.validation_set is not None else "saved validation set"

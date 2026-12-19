@@ -17,6 +17,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ba_thesis_rl_dd_rcma_es.optimizer.population import population_size, resolve_population_size_scale
+
 MODEL = None
 
 
@@ -120,7 +122,7 @@ def evaluate_seed(job):
                     max_evals=args.max_evals, target_fitness_gap=args.target_fitness_gap,
                     f_opt=problem.f_opt,
                     action_interval_scale=args.action_interval_scale,
-                    optimizer_kwargs={"flg_covariance_cold_start": args.cold_start},
+                    optimizer_kwargs={"flg_covariance_cold_start": args.cold_start, "lam": args.population_size},
                     resample_initial_distribution=False)
     rows = []
     counts = defaultdict(int)
@@ -253,6 +255,8 @@ def main():
     parser.add_argument("--n-runs", type=int, default=10)
     parser.add_argument("--seed", type=int, default=40000)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--population-size-scale", type=float, default=None,
+                        help="Population scale (default: saved training scale).")
     parser.add_argument("--axis", choices=("plus", "minus"), default="plus")
     parser.add_argument("--ranks", type=int, nargs="+", default=[2, 3, 4, 6, 8])
     parser.add_argument("--states-per-rank", type=int, default=1)
@@ -281,6 +285,10 @@ def main():
     args.action_interval_scale = float(settings["action_interval_scale"])
     args.cold_start = config.get("optimizer", {}).get("flg_covariance_cold_start", True)
     args.max_evals = 10000 * args.dimension
+    args.population_size_scale = resolve_population_size_scale(config, args.population_size_scale)
+    args.population_size = population_size(args.dimension, args.population_size_scale)
+    if args.max_evals < args.population_size:
+        raise ValueError("max_evals must allow at least one generation.")
     args.k_f, args.condition_number = resolve_problem_parameters(args.function, args.dimension, args.k_f, args.condition_number)
     out = args.output_dir.resolve()
     out.mkdir(parents=True, exist_ok=False)

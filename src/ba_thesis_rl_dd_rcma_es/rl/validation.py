@@ -13,6 +13,7 @@ import numpy as np
 from tqdm.auto import tqdm
 
 from ba_thesis_rl_dd_rcma_es.problems import Problem
+from ba_thesis_rl_dd_rcma_es.optimizer.population import population_size
 from ba_thesis_rl_dd_rcma_es.envs.ddrcma_env import DdRcmaEnv
 from ba_thesis_rl_dd_rcma_es.optimizer.ddrcma_original import DdCma
 from ba_thesis_rl_dd_rcma_es.rl.ppo import OptimizerPPO
@@ -41,6 +42,7 @@ def evaluate_ppo(args, model, problem, xmean0, sigma0,
         f_opt=problem.f_opt,
         action_interval_scale=getattr(args, "action_interval_scale", 0.0),
         optimizer_kwargs={
+            "lam": population_size(len(xmean0), getattr(args, "population_size_scale", 1.0)),
             "flg_covariance_cold_start": not args.disable_cold_start,
         },
         resample_initial_distribution=False,
@@ -94,7 +96,9 @@ def evaluate_ppo(args, model, problem, xmean0, sigma0,
 
 
 def evaluate_original(args, problem, xmean0, sigma0) -> dict:
-    optimizer = DdCma(func=problem, xmean0=xmean0.copy(), sigma0=sigma0.copy(), flg_covariance_cold_start=not args.disable_cold_start)
+    optimizer = DdCma(func=problem, xmean0=xmean0.copy(), sigma0=sigma0.copy(),
+                      lam=population_size(len(xmean0), getattr(args, "population_size_scale", 1.0)),
+                      flg_covariance_cold_start=not args.disable_cold_start)
 
     if args.target_fitness_gap is None:
         initial_fvalue = float(problem(xmean0.reshape((1, -1)))[0])
