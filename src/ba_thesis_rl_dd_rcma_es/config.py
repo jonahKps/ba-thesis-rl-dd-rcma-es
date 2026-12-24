@@ -115,7 +115,12 @@ def parse_config_args(parser: argparse.ArgumentParser, *, argv=None,
             continue
         action = options[name]
         flag = next(flag for flag in action.option_strings if flag.startswith("--"))
-        if action.nargs == 0:
+        if action.nargs == "+":
+            if not isinstance(value, list) or not value or any(
+                    type(item) not in (str, int, float) for item in value):
+                parser.error(f"YAML key '{name}' must be a nonempty list of scalar values.")
+            config_argv.extend([flag, *map(str, value)])
+        elif action.nargs == 0:
             if not isinstance(value, bool):
                 parser.error(f"YAML key '{name}' must be true or false.")
             if isinstance(action, argparse.BooleanOptionalAction):

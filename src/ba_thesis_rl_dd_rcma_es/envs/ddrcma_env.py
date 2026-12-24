@@ -8,6 +8,7 @@ from ..features.observation_getter import ObservationGetter
 from ..optimizer.ddrcma_controlled import DdCma
 from ..problems import structural_complexity_target
 from ..rewards import FitnessProgressReward, TerminalComplexityReward
+from ..rl.expert import original_action
 
 
 COLD_START_MODE = "before_first_action_min1"
@@ -33,6 +34,7 @@ class DdRcmaEnv(gym.Env):
         problem_factory = None,
         action_interval_scale: float = 0.0,
         alpha_k: float = 0.0,
+        expert_guidance: bool = False,
     ):
         super().__init__()
 
@@ -53,6 +55,7 @@ class DdRcmaEnv(gym.Env):
         self.problem_factory = problem_factory
         self.action_interval_scale = float(action_interval_scale)
         self.alpha_k = float(alpha_k)
+        self.expert_guidance = bool(expert_guidance)
         if not np.isfinite(self.alpha_k) or self.alpha_k < 0:
             raise ValueError("alpha_k must be finite and non-negative.")
         if not np.isfinite(self.action_interval_scale) or self.action_interval_scale < 0:
@@ -192,6 +195,7 @@ class DdRcmaEnv(gym.Env):
         # cold start, but uses the learning rates for k_plus = k_minus = 1.
         model = self.es.model
         self.actions = ComplexityAction(k_max=model.kmax)
+        self._expert_last_increase_wait = model.t_wait
         if not self.es.flg_c_update and (model.klong, model.kshort) != (1, 1):
             model.set_complexity(1, 1)
         if min(model.klong, model.kshort) < 1:
@@ -266,16 +270,24 @@ class DdRcmaEnv(gym.Env):
                         cold_start_evals=self._cold_start_evals)
             info.update(getattr(self.func, "training_metadata", {}))
             self._record_complexity_reward(info, terminated, truncated)
+            if self.expert_guidance:
+                info["expert_action"] = None
             return observation, float(self._cold_start_reward), terminated, truncated, info
         if self._finished:
             raise RuntimeError("Call reset() before step().")
 
         es = self.es
         model = es.model
+        # Label the state corresponding to the rollout observation, not the
+        # state produced by the sampled PPO action.
+        if self.expert_guidance:
+            expert_action = original_action(model, model.t_wait - self._expert_last_increase_wait)
         action = self.actions.decode_action(action)
 
         # apply action once, then keep the resulting complexity fixed
         k_plus, k_minus = self.actions.apply(action, model.klong, model.kshort)
+        if self.expert_guidance and (k_plus > model.klong or k_minus > model.kshort):
+            self._expert_last_increase_wait = model.t_wait
         model.set_complexity(k_plus, k_minus)
 
         interval = 1
@@ -307,6 +319,8 @@ class DdRcmaEnv(gym.Env):
         info["step_n_evals"] = es.neval - evals_before
         info["optimizer_iterations"] = i + 1
         info["action"] = action.copy()
+        if self.expert_guidance:
+            info["expert_action"] = expert_action
         info["cold_start_evals"] = cold_start_evals
         info.update(getattr(self.func, "training_metadata", {}))
 

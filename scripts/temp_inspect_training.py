@@ -282,12 +282,92 @@ def inspect_steps(path, bin_size, env_id, recent_steps, latest, defaults):
             print(f"{name} | {group.summary()}")
 
 
+# Keys follow problem_key plus dimension, independent of case letters.
+LEGACY_CASES = {
+    ("rotated_cigar", 1e6, 4, 80),
+    ("rotated_discus", 1e6, 4, 80),
+    *(("rotated_cigar_discus", cond, k, 80)
+      for cond in (1e4, 1e8) for k in (2, 8)),
+}
+
+
+def validation_ratios(original, current):
+    """Return all-case, old six-case and equal-family ratios, in that order."""
+    def by_case(records):
+        groups = defaultdict(dict)
+        for row in records:
+            case = (*problem_key(row, {}), int(row["dimension"]))
+            seed = int(row["seed"])
+            if seed in groups[case]:
+                raise ValueError("Duplicate case/seed")
+            groups[case][seed] = (int(row["n_evals"]), int(row["success"]))
+        return groups
+
+    def ert(group):
+        successes = sum(ok for _, ok in group.values())
+        return sum(n for n, _ in group.values()) / successes if successes else math.inf
+
+    base, ppo = by_case(original), by_case(current)
+    if not base or base.keys() != ppo.keys() or any(
+            base[key].keys() != ppo[key].keys() for key in base):
+        raise ValueError("Missing or mismatched validation cases/seeds")
+    ratios = {}
+    families = defaultdict(list)
+    for case in base:
+        ref = ert(base[case])
+        if not math.isfinite(ref) or ref <= 0:
+            raise ValueError("Invalid original ERT")
+        ratios[case] = ert(ppo[case]) / ref
+        families[case[0]].append(ratios[case])
+
+    def geo(values):
+        return math.exp(mean(math.log(x) for x in values))
+
+    legacy = geo(ratios[k] for k in LEGACY_CASES) if LEGACY_CASES <= ratios.keys() else None
+    return geo(ratios.values()), legacy, geo(geo(group) for group in families.values())
+
+
+def inspect_validation(run):
+    path = run / "validation.csv"
+    if not path.exists():
+        return
+    original, checkpoints = [], defaultdict(list)
+    for row in rows(path):
+        if "case_id" not in row:
+            return
+        if row["method"] == "original":
+            original.append(row)
+        elif row["method"] == "ppo":
+            checkpoints[int(row["validation_index"])].append(row)
+    if not checkpoints:
+        return
+    print("\nValidation ratios | all cases = training metric | legacy = original six 80D cases")
+    print("Index | iterations | RL steps | successes | all cases | legacy | family-balanced")
+    best = None
+    for index, group in sorted(checkpoints.items()):
+        try:
+            overall, legacy, balanced = validation_ratios(original, group)
+        except (ValueError, KeyError) as exc:
+            print(f"{index} skipped ({exc})")
+            continue
+        successes = sum(int(row["success"]) for row in group)
+        score = (-successes, overall)
+        improved = best is None or score < best
+        if improved:
+            best = score
+        old = "n/a" if legacy is None else f"{legacy:.4f}"
+        print(f"{index} | {group[0]['optimizer_iterations']} | {group[0]['timestep']} | "
+              f"{successes}/{len(group)} | {overall:.4f} | {old} | {balanced:.4f}"
+              + (" *" if improved else ""))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--bin-size", type=int, default=50_000)
     parser.add_argument("--episode-group", type=int, default=500, help="Fallback group size when episode timesteps are unavailable.")
     parser.add_argument("--recent-steps", type=int, default=100_000)
+    parser.add_argument("--validation-only", action="store_true", help="Read only validation.csv.")
     parser.add_argument("--steps", action="store_true", help="Also stream the potentially large step log.")
     parser.add_argument("--env-id", type=int, default=None, help="Restrict step analysis to one environment.")
     args = parser.parse_args()
@@ -295,6 +375,9 @@ def main():
         parser.error("Invalid bin size, episode group or environment ID.")
     if not args.run.is_dir():
         parser.error(f"Run directory not found: {args.run}")
+    inspect_validation(args.run)
+    if args.validation_only:
+        return
     path = step_path(args.run)
     ends, latest = read_episode_ends(path)
     defaults = problem_defaults(args.run)

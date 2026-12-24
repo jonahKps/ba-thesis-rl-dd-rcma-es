@@ -55,8 +55,8 @@ def parse_args() -> argparse.Namespace:
                         help="YAML grid of fixed validation configurations.")
     parser.add_argument("--validation-runs-per-problem", type=int, default=20)
     parser.add_argument("--validation-seed", type=int, default=10000)
-    parser.add_argument("--k-f", type=int, default=None, help="Number of special directions (per side for rotated Cigar/Discus/Cigar-Discus; also low_rank_quartic; default: floor(ln(n))).")
-    parser.add_argument("--condition-number", type=float, default=None, help="Condition number (rotated Cigar/Discus: default 1e6; Cigar-Discus: 1e8).")
+    parser.add_argument("--k-f", type=int, default=None, help="Number of special directions (per side for Cigar-Discus and Ellipsoid Cigar-Discus; also low_rank_quartic; default: floor(ln(n))).")
+    parser.add_argument("--condition-number", type=float, default=None, help="Condition number (rotated Cigar/Discus: default 1e6; rotated Cigar-Discus: 1e8; Ellipsoid Cigar-Discus: 1e4 before diagonal scaling).")
     parser.add_argument("--seed", type=int, default=2**32 - 1)
     parser.add_argument("--run-name", default=None)
     parser.add_argument("--output-dir", default="runs")
@@ -94,6 +94,10 @@ def parse_args() -> argparse.Namespace:
     additional.add_argument("--additional-timesteps", type=int, default=None)
 
     # PPO args
+    parser.add_argument("--expert-loss-coef", type=float, default=None,
+                        help="Weight of the original-action cross-entropy loss (default: 0).")
+    parser.add_argument("--net-arch", nargs="+", type=int, default=None,
+                        help="Hidden widths for actor and critic (default: 64 64).")
     parser.add_argument("--n-steps", type=int, default=128)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--n-epochs", type=int, default=10)
@@ -112,8 +116,8 @@ def parse_args() -> argparse.Namespace:
         sections={
             "features": {group: f"feature_{group}" for group in FEATURE_GROUPS},
             "ppo": {name: name for name in (
-                "n_steps", "batch_size", "n_epochs", "learning_rate",
-                "clip_range", "gamma", "gae_lambda",
+                "net_arch", "n_steps", "batch_size", "n_epochs", "learning_rate",
+                "clip_range", "gamma", "gae_lambda", "expert_loss_coef",
             )},
             "validation": {"count": "validation_count",
                            "runs_per_problem": "validation_runs_per_problem",
@@ -127,10 +131,16 @@ def parse_args() -> argparse.Namespace:
     )
     if args.config is not None and args.resume is not None:
         parser.error("Resume uses the saved run config; omit --config when resuming.")
+    if args.resume is not None and args.net_arch is not None:
+        parser.error("Resume uses the saved architecture; omit --net-arch.")
+    if args.resume is None and args.net_arch is None:
+        args.net_arch = [64, 64]
     if args.resume is None and args.population_size_scale is None:
         args.population_size_scale = 1.0
     if args.resume is None and args.alpha_k is None:
         args.alpha_k = 0.0
+    if args.resume is None and args.expert_loss_coef is None:
+        args.expert_loss_coef = 0.0
     if args.resume is None and args.validation_count is None:
         args.validation_count = 20
     if args.target_fitness_gap is None and args.target_fitness_ratio is None:
@@ -141,6 +151,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def validate_args(args: argparse.Namespace) -> None:
+    if not args.net_arch or any(type(n) is not int or n < 1 for n in args.net_arch):
+        raise ValueError("net_arch must contain positive integer widths.")
     if args.dimension < 3:
         raise ValueError("Dimension must be at least 3 for two retained directions.")
     args.population_size = population_size(args.dimension, args.population_size_scale)
@@ -153,6 +165,8 @@ def validate_args(args: argparse.Namespace) -> None:
         args.validation_problems = resolve_validation_set(args.validation_problems, args.dimension)
     if not np.isfinite(args.alpha_k) or args.alpha_k < 0:
         raise ValueError("alpha_k must be finite and non-negative.")
+    if not np.isfinite(args.expert_loss_coef) or args.expert_loss_coef < 0:
+        raise ValueError("expert_loss_coef must be finite and non-negative.")
     if args.alpha_k > 0:
         # Check every training configuration before launching worker processes.
         # Use the actual population-dependent dd-RCMA-ES rank bound.
@@ -279,7 +293,8 @@ def save_config(args: argparse.Namespace, feature_names: list[str], run_dir: Pat
             "clip_range": args.clip_range,
             "gamma": args.gamma,
             "gae_lambda": args.gae_lambda,
-            "net_arch": [64, 64],
+            "expert_loss_coef": args.expert_loss_coef,
+            "net_arch": args.net_arch,
             "activation_fn": "tanh",
         },
         "features": feature_names,
@@ -349,6 +364,7 @@ def load_resume_config(args: argparse.Namespace, run_dir: Path) -> dict:
     args.validation_seed = training.get("validation_seed", 10000)
     args.validation_total_timesteps = training.get("timesteps")
     args.validation_total_optimizer_iterations = training.get("optimizer_iterations")
+    args.net_arch = ppo.get("net_arch", [64, 64])
     args.n_steps = ppo["n_steps"]
     args.batch_size = ppo["batch_size"]
     args.n_epochs = ppo["n_epochs"]
@@ -356,6 +372,10 @@ def load_resume_config(args: argparse.Namespace, run_dir: Path) -> dict:
     args.clip_range = ppo["clip_range"]
     args.gamma = ppo["gamma"]
     args.gae_lambda = ppo["gae_lambda"]
+    saved_expert_coef = ppo.get("expert_loss_coef", 0.0)
+    if args.expert_loss_coef is not None and args.expert_loss_coef != saved_expert_coef:
+        raise ValueError("Cannot change expert_loss_coef when resuming a training run.")
+    args.expert_loss_coef = saved_expert_coef
 
     if args.validation_total_optimizer_iterations is not None:
         if args.additional_optimizer_iterations is None:
@@ -440,6 +460,7 @@ def make_env(args: argparse.Namespace, feature_names: list[str], provider_classe
             f_opt=initial_problem.f_opt,
             action_interval_scale=args.action_interval_scale,
             alpha_k=args.alpha_k,
+            expert_guidance=args.expert_loss_coef > 0,
             optimizer_kwargs={
                 "lam": args.population_size,
                 "flg_covariance_cold_start": not args.disable_cold_start,
@@ -500,7 +521,7 @@ def create_training_env(args: argparse.Namespace, feature_names: list[str],
 
 
 def create_model(args: argparse.Namespace, env):
-    policy_kwargs = {"net_arch": [64, 64], "activation_fn": nn.Tanh}
+    policy_kwargs = {"net_arch": args.net_arch, "activation_fn": nn.Tanh}
 
     return OptimizerPPO(
         policy="MlpPolicy",
@@ -513,6 +534,7 @@ def create_model(args: argparse.Namespace, env):
         n_epochs=args.n_epochs,
         gamma=args.gamma,
         gae_lambda=args.gae_lambda,
+        expert_loss_coef=args.expert_loss_coef,
         seed=args.seed,
         device=args.device,
         verbose=1,
@@ -575,6 +597,8 @@ def train(args: argparse.Namespace, run_dir: Path, feature_names: list[str],
             model_path = run_dir / checkpoint["model"]
             model = OptimizerPPO.load(str(model_path), env=env, device=args.device)
             model._last_obs = None
+            if model.expert_loss_coef != args.expert_loss_coef:
+                raise ValueError("Model expert_loss_coef does not match the run config.")
 
             if model.num_timesteps != checkpoint["num_timesteps"]:
                 raise ValueError("Model timesteps do not match checkpoint metadata.")
@@ -599,8 +623,11 @@ def train(args: argparse.Namespace, run_dir: Path, feature_names: list[str],
             print(f"\nRun: {run_dir.name} | {args.function} {args.dimension}D")
         else:
             print(f"\nRun: {run_dir.name} | mixed training set {args.dimension}D")
+        print(f"Hidden layers: {' x '.join(map(str, args.net_arch))} | alpha_k: {args.alpha_k:g}")
         print(f"Population: {args.population_size} (scale {args.population_size_scale:g}) | "
               f"k_max: {min(args.population_size, args.dimension - 1)}")
+        if args.expert_loss_coef > 0:
+            print(f"Original-action loss coefficient: {args.expert_loss_coef:g}")
         if args.validation_count > 0:
             if args.validation_problems is not None:
                 name = args.validation_set.stem if args.validation_set is not None else "saved validation set"

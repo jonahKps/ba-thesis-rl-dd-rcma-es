@@ -4,6 +4,7 @@ import json
 import math
 import multiprocessing as mp
 import tempfile
+from time import perf_counter
 from concurrent.futures import ProcessPoolExecutor
 from itertools import repeat
 from pathlib import Path
@@ -359,15 +360,18 @@ class ValidationTracker:
         while self.next_target() is not None and current >= self.next_target():
             include_baseline = not self.multi_problem and not any(row["method"] == "original" for row in self.rows)
 
+            started = perf_counter()
             results = run_validation(
                 self.args, model, self.feature_names, self.provider_classes, include_baseline=include_baseline
             )
 
+            duration = perf_counter() - started
             ppo_results = [row for row in results if row["method"] == "ppo"]
             self._check_results(ppo_results)
             score = self._score(ppo_results)
 
-            if self.best_score is None or score < self.best_score:
+            improved = self.best_score is None or score < self.best_score
+            if improved:
                 temp_model = self.run_dir / "model_best.tmp.zip"
                 model.save(str(temp_model))
                 temp_model.replace(self.run_dir / "model_best.zip")
@@ -404,6 +408,7 @@ class ValidationTracker:
                       f"median evals {format_count(score[1])} | avg evals {format_count(np.mean(evaluations))}")
             message = (f"Validation {label} | {position} | successes {-score[0]}/{len(ppo_results)}"
                        f"{', ' if self.multi_problem else ' | '}{metric}")
+            message += f" | {duration:.1f}s" + (" | BEST" if improved else "")
             if self.multi_problem:
                 measured = case_erts(ppo_results)
                 case_counts = {case: [0, 0] for case in measured}

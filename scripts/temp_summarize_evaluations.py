@@ -98,6 +98,8 @@ def main() -> None:
             print("  ".join("-" * width for width in widths))
 
     print(f"\nCompleted problem configurations: {len(summaries)}")
+    if any(row[0] == "ellipsoid_cigar_discus" and row[3] is not None for row in summaries):
+        print("For ellipsoid_cigar_discus, Condition refers to the rotated structure before diagonal scaling.")
     print("-- = parameter not exposed by the problem configuration; inf = zero successful runs.")
     print("Gain = 100 * (1 - PPO ERT / Original ERT); positive is better.")
     aggregate_path = evaluation_dir / "aggregate.json"

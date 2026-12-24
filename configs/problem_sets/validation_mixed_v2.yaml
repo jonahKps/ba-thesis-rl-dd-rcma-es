@@ -1,0 +1,25 @@
+# Ordered by family, then k_f, then condition number. No sampling weights.
+dimension: 80
+problems:
+  # (a, b)
+  - function: rotated_cigar
+    k_f: [1, 4]
+    condition_number: 1.0e+6
+
+  # (c, d)
+  - function: rotated_discus
+    k_f: [4, 8]
+    condition_number: 1.0e+6
+
+  # (e, f) and (g, h)
+  - function: rotated_cigar_discus
+    k_f: [2, 8]
+    condition_number: [1.0e+4, 1.0e+8]
+
+  # (i, j) Condition numbers refer to the structure before diagonal scaling.
+  - function: ellipsoid_cigar_discus
+    k_f: 4
+    condition_number: 1.0e+4
+  - function: ellipsoid_cigar_discus
+    k_f: 8
+    condition_number: 1.0e+6

@@ -53,8 +53,8 @@ def parse_args() -> argparse.Namespace:
                         help="Keep raw diagnostic files after plotting (default: delete them).")
     parser.add_argument("--stochastic", action="store_true",
                         help="Sample PPO actions instead of using deterministic actions.")
-    parser.add_argument("--k-f", type=int, default=None, help="Number of special directions (per side for rotated Cigar/Discus/Cigar-Discus; also low_rank_quartic; default: floor(ln(n))).")
-    parser.add_argument("--condition-number", type=float, default=None, help="Condition number (rotated Cigar/Discus: default 1e6; Cigar-Discus: 1e8).")
+    parser.add_argument("--k-f", type=int, default=None, help="Number of special directions (per side for Cigar-Discus and Ellipsoid Cigar-Discus; also low_rank_quartic; default: floor(ln(n))).")
+    parser.add_argument("--condition-number", type=float, default=None, help="Condition number (rotated Cigar/Discus: default 1e6; rotated Cigar-Discus: 1e8; Ellipsoid Cigar-Discus: 1e4 before diagonal scaling).")
     parser.add_argument("--n-runs", type=int, default=20)
     parser.add_argument("--n-diagnostic-runs", type=int, default=20)
     parser.add_argument("--seed", type=int, default=0)
@@ -116,7 +116,8 @@ def evaluation_root(args, model_path):
 
 def evaluation_name(args):
     name = args.run_name or f"{args.function}_{args.dimension}d"
-    if args.run_name is None and args.function in ("rotated_cigar", "rotated_discus", "rotated_cigar_discus"):
+    if args.run_name is None and args.function in ("rotated_cigar", "rotated_discus", "rotated_cigar_discus",
+                                                     "ellipsoid_cigar_discus"):
         defaults = resolve_problem_parameters(args.function, args.dimension)
         if (args.k_f, args.condition_number) != defaults:
             name += f"_kf{args.k_f}_cond{args.condition_number!r}"

@@ -40,7 +40,12 @@ LOW_RANK_QUARTIC_ALPHA = 1e4
 
 
 def resolve_problem_parameters(id_func, dim, k_f=None, condition_number=None):
-    """Resolve rotated Cigar/Discus parameters, preserving legacy defaults."""
+    """Resolve rank and spectral contrast, preserving legacy objective defaults.
+
+    For ellipsoid_cigar_discus, condition_number refers to the rotated
+    quadratic form before fixed diagonal coordinate scaling (not the
+    condition number of the full Hessian).
+    """
     if isinstance(id_func, str):
         id_func = PROBLEM_IDS.get(id_func)
     if id_func == 21:
@@ -51,18 +56,18 @@ def resolve_problem_parameters(id_func, dim, k_f=None, condition_number=None):
         if isinstance(k_f, (bool, np.bool_)) or not isinstance(k_f, (int, np.integer)) or not 0 <= k_f < dim:
             raise ValueError("low_rank_quartic requires an integer 0 <= k_f < dimension.")
         return int(k_f), None
-    if id_func not in (6, 8, 9):
+    if id_func not in (6, 8, 9, 12):
         if k_f is not None or condition_number is not None:
             raise ValueError("Unsupported k_f or condition_number for this problem.")
         return None, None
 
     if k_f is None:
         k_f = int(math.log(dim))
-    limit = dim // 2 if id_func == 9 else dim - 1
+    limit = dim // 2 if id_func in (9, 12) else dim - 1
     if isinstance(k_f, (bool, np.bool_)) or not isinstance(k_f, (int, np.integer)) or not 0 <= k_f <= limit:
         raise ValueError(f"k_f must be an integer between 0 and {limit}.")
     if condition_number is None:
-        condition_number = (1e8 if id_func == 9 else 1e6) if k_f else 1.0
+        condition_number = {6: 1e6, 8: 1e6, 9: 1e8, 12: 1e4}[id_func] if k_f else 1.0
     if isinstance(condition_number, (bool, np.bool_)) or not math.isfinite(condition_number) or condition_number < 1:
         raise ValueError("condition_number must be finite and at least 1.")
     if k_f == 0 and condition_number != 1:
@@ -71,17 +76,24 @@ def resolve_problem_parameters(id_func, dim, k_f=None, condition_number=None):
 
 
 def structural_complexity_target(function, k_f, condition_number, k_max):
-    """Training-only rank target for the synthetic rotated quadratic families."""
-    if function not in ("rotated_cigar", "rotated_discus", "rotated_cigar_discus"):
+    """Training-only structural rank targets for the quadratic families.
+
+    For ellipsoid_cigar_discus, the target describes the residual
+    correlation structure after ideal diagonal decoding, not necessarily
+    the most efficient rank at every stage of adaptation.
+    """
+    if function not in ("rotated_cigar", "rotated_discus", "rotated_cigar_discus",
+                        "ellipsoid_cigar_discus"):
         raise ValueError(f"No structural complexity target defined for {function!r}.")
     if k_f is None or condition_number is None:
         raise ValueError("Complexity supervision requires resolved problem parameters.")
-    # No nontrivial directions for a spherical instance. Respect the lower bound.
+    # No special correlation directions at unit contrast. Respect the lower bound.
     rank = max(1, int(k_f)) if condition_number > 1 else 1
     target = {
         "rotated_cigar": (rank, 1),
         "rotated_discus": (1, rank),
         "rotated_cigar_discus": (rank, rank),
+        "ellipsoid_cigar_discus": (rank, rank),
     }[function]
     if sum(target) > k_max:
         raise ValueError(f"Structural target {target} exceeds k_max={k_max}.")
@@ -238,10 +250,15 @@ class Problem:
             self.sigma0 = 1.0 * np.ones(dim)
 
         elif id_func == 12:
-            # ellipsoid cigar discus
-            k = int(math.log(dim))
+            # Ellipsoid Cigar-Discus: rotated low-rank structure in the
+            # diagonally scaled coordinates. Preserve the original diagonal
+            # scaling and default special-axis factors (0.1 and 10).
+            k = self.k_f
             R = random_axes(dim, k * 2, self.rng)
-            self.func = partial(self.ellcigtab, axes=R, axis_scales=np.array([10**(-1)]*k + [10**(1)]*k), coordinate_scales=np.logspace(0, 1, dim, base=1e2))
+            scale = self.condition_number ** 0.25
+            self.func = partial(self.ellcigtab, axes=R,
+                                axis_scales=np.array([1.0 / scale]*k + [scale]*k),
+                                coordinate_scales=np.logspace(0, 1, dim, base=1e2))
             self.x0 = 3.0 * self.rng.standard_normal(dim)
             self.sigma0 = 1.0 * np.ones(dim)
 
