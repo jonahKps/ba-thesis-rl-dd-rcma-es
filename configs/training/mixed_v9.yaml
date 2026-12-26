@@ -1,0 +1,41 @@
+run_name: mixed_v9_alphak05_popscale125_200m
+training_set: configs/problem_sets/training_mixed_v4.yaml
+validation_set: configs/problem_sets/validation_mixed_v2.yaml
+dimension: 80
+seed: 4294967295
+optimizer_iterations: 200000000
+n_envs: 8
+target_fitness_gap: 1.0e-12
+action_interval_scale: 0.2
+population_size_scale: 1.25
+alpha_k: 0.05
+device: cpu
+
+ppo:
+  net_arch: [64, 64]
+  n_steps: 1024
+  batch_size: 64
+  n_epochs: 10
+  learning_rate: 1.0e-4
+  clip_range: 0.1
+  gamma: 1.0
+  gae_lambda: 1.0
+  expert_loss_coef: 0.0
+
+validation:
+  count: 20
+  runs_per_problem: 20
+  seed: 10000
+
+features:
+  complexity: true
+  complexity_budget: true
+  action_ema: true
+  adaptation_progress: true
+  eigen_utilization: true
+  eigen_weakest: true
+  eigen_second_weakest: false
+  population_rank: true
+  disregarded_directions: true
+  internal_gap: true
+  boundary_gap: true

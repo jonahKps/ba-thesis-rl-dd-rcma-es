@@ -32,7 +32,7 @@ from ba_thesis_rl_dd_rcma_es.problems import (
     Problem, PROBLEM_IDS, resolve_problem_parameters, structural_complexity_target,
 )
 from ba_thesis_rl_dd_rcma_es.envs.ddrcma_env import COLD_START_MODE, DdRcmaEnv
-from ba_thesis_rl_dd_rcma_es.features import FEATURE_PROVIDERS, FEATURE_GROUPS, select_feature_names
+from ba_thesis_rl_dd_rcma_es.features import FEATURE_PROVIDERS, FEATURE_GROUPS, OPTIONAL_GROUPS, select_feature_names
 from ba_thesis_rl_dd_rcma_es.rl.ppo import OptimizerPPO
 from ba_thesis_rl_dd_rcma_es.rl.training_logger import TrainingLogger
 from ba_thesis_rl_dd_rcma_es.rl.validation import validation_case_label
@@ -109,7 +109,8 @@ def parse_args() -> argparse.Namespace:
     for group in FEATURE_GROUPS:
         parser.add_argument(f"--feature-{group.replace('_', '-')}",
                             action=argparse.BooleanOptionalAction, default=None,
-                            help=f"Enable/disable {group} observation features (default: enabled).")
+                            help=f"Enable/disable {group} observation features "
+                                 f"(default: {'disabled' if group in OPTIONAL_GROUPS else 'enabled'}).")
 
     args = parse_config_args(
         parser,
@@ -227,7 +228,9 @@ def validate_args(args: argparse.Namespace) -> None:
 def get_feature_config(args=None, saved_features=None) -> tuple[list[str], list[type]]:
     disabled = [group for group in FEATURE_GROUPS
                 if getattr(args, f"feature_{group}", None) is False]
-    return select_feature_names(disabled, saved_features), list(FEATURE_PROVIDERS)
+    enabled = [group for group in OPTIONAL_GROUPS
+               if getattr(args, f"feature_{group}", None) is True]
+    return select_feature_names(disabled, saved_features, enabled_groups=enabled), list(FEATURE_PROVIDERS)
 
 
 def create_run_directory(args: argparse.Namespace) -> Path:
